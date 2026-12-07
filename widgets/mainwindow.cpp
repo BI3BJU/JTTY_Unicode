@@ -1040,6 +1040,33 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   ui->actionQ65->setActionGroup(modeGroup);
   ui->actionFreqCal->setActionGroup(modeGroup);
 
+  // JTTY-only menu: hide every non-JTTY Mode action.  The other modes and
+  // their decoders remain compiled in; only the menu entries are hidden.
+  for (QAction* action : ui->menuMode->actions ()) {
+    if (action != ui->actionJTTY) action->setVisible (false);
+  }
+
+  // Decode menu entries that only apply to other modes (FT8/FT4/JT65/Q65/
+  // FST4/WSPR).  General entries such as "Full Duplex" and the waterfall
+  // click option stay visible.
+  ui->menuParameters->menuAction ()->setVisible (false);
+  for (QAction* action : {
+         ui->actionQuickDecode,
+         ui->actionMediumDecode,
+         ui->actionDeepestDecode,
+         ui->actionUse_multithreaded_FT8_decoder,
+         ui->actionInclude_averaging,
+         ui->actionInclude_correlation,
+         ui->actionEnable_AP_FT8,
+         ui->actionEnable_AP_JT65,
+         ui->actionEnable_AP_DXcall,
+         ui->actionHide_AP_info,
+         ui->actionAuto_Clear_Avg,
+         ui->actionReduce_false_decodes,
+       }) {
+    action->setVisible (false);
+  }
+
   QActionGroup* saveGroup = new QActionGroup(this);
   ui->actionNone->setActionGroup(saveGroup);
   ui->actionSave_decoded->setActionGroup(saveGroup);
