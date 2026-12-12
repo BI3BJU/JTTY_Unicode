@@ -11,7 +11,7 @@ WSJT-X mode set and adds Unicode text transmission over JTTY.
 BI3BJU implemented Unicode transmission over JTTY: UTF-8 multi-frame encoding,
 CRC-8 verification, and cross-frame character reassembly.
 
-Current version: **3.2.0-rc1.261207**
+Current version: **3.2.0-rc1.261212**
 
 Open source: <https://github.com/BI3BJU>
 
@@ -42,10 +42,10 @@ protocol and decode each other directly:
 - The Android app's whole-passband decoder (300–2700 Hz) and the Windows wideband
   search decode the signal without forcing the Rx frequency marker onto the
   sender's audio offset.
-- Verified with **Windows 3.2.0-rc1.261207** and **Android 0.1.0.261122**.
+- Verified with **Windows 3.2.0-rc1.261212** and **Android 0.1.0.261208**.
 
 For Unicode text, both ends need a build with the Unicode extension
-(Windows 3.2.0-rc1.261207+ / Android 0.1.0.261122+). Native JTTY remains
+(Windows 3.2.0-rc1.261212+ / Android 0.1.0.261208+). Native JTTY remains
 compatible with unmodified WSJT-X 3.2.
 
 ## Programs

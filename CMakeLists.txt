@@ -1017,7 +1017,7 @@ generate_version_info (wsjtx_VERSION_RESOURCES
   FILE_DESCRIPTION "JTTY Unicode"
   ORIGINAL_FILENAME "jtty_unicode.exe"
   EMPTY_LEGAL_COPYRIGHT
-  VERSION_REVISION "${BUILD_TYPE_REVISION}.261207"
+  VERSION_REVISION "${BUILD_TYPE_REVISION}.261212"
   )
 
 # Embed a Windows application manifest declaring per-monitor V2 DPI

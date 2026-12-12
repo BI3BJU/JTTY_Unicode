@@ -339,8 +339,8 @@ void MainWindow::readSettings()
   m_settings->endGroup();
 
   m_settings->beginGroup("Common");
-  // JTTY-only build: always start in JTTY, regardless of the saved mode.
-  m_mode = "JTTY";
+  // Default to JTTY on a fresh configuration; keep the user's saved mode.
+  m_mode=m_settings->value("Mode","JTTY").toString();
   m_settings->endGroup();
 
   // do this outside of settings group because it uses groups internally
