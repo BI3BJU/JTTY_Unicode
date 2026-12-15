@@ -1,3 +1,7 @@
+module jtty_rx_skip_state
+  integer, save :: kz0=9999999, istart=0, kchar=0, missed_syncs=0, ndtol=0, istart0_save=0
+end module
+
 subroutine rjtty_sub(iwave,kz,nsps,nfa,nfb,f0,ftol)
   ! Unwindowed entry point: scans the whole buffer, exactly as before.
   integer*2 iwave(kz)
@@ -16,10 +20,9 @@ end subroutine rjtty_sub_windowed
 subroutine rjtty_core(iwave,kz,nsps,nfa,nfb,f0,ftol,istart0,istop)
 
   use jtty_mdec
+  use jtty_rx_skip_state
   integer*2 iwave(kz)
   integer, intent(in) :: istart0,istop
-  data kz0/9999999/,missed_syncs/0/,istart0_save/0/
-  save istart,kz0,kchar,missed_syncs,ndtol,istart0_save
 
   if(nsps.ne.240 .and. nsps.ne.320 .and. nsps.ne.384 .and. nsps.ne.480) return
 
@@ -53,6 +56,21 @@ subroutine rjtty_core(iwave,kz,nsps,nfa,nfb,f0,ftol,istart0,istop)
 
 999 return
 end subroutine rjtty_core
+
+! Advance the receiver past samples captured while transmitting so they are
+! never decoded as received signals.
+subroutine rjtty_skip(kz)
+  use jtty_mdec
+  use jtty_rx_skip_state
+  integer, intent(in) :: kz
+  call reset_decode_search_state()
+  kz0 = kz
+  istart = kz + 1
+  istart0_save = 1
+  kchar = 0
+  missed_syncs = 0
+  ndtol = 0
+end subroutine rjtty_skip
 
 subroutine jtty_get_updates(text_blocks,message_ids,frequencies,start_tsync,eom,lengths,extension,count,snrdbs)
 

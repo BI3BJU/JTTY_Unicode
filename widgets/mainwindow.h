@@ -166,6 +166,16 @@ class Cloudlog;
 class MMTTYIF;
 #endif
 
+enum class JttyDecodeStatus
+{
+  TxInProgress,
+  TxComplete,
+  TxAborted,
+  RxInProgress,
+  RxComplete,
+  RxIncomplete
+};
+
 class MainWindow
   : public MultiGeometryWidget<3, QMainWindow>
 {
@@ -845,6 +855,9 @@ private:
   void renderJttyAllFreqLines();
   void renderJttyQsoLines();
   void loadJttyHistory();
+  void appendJttyLogLine (qint64 messageId, float frequency, bool isTx,
+                          QString const& text, QDateTime const& messageStartUtc,
+                          qint64 dialFrequency, JttyDecodeStatus status);
   QString localizedJttyText (QString text) const;
   bool confirmJttyErase ();
   void jttyEraseCompleted ();
@@ -1456,6 +1469,9 @@ private:
     QDateTime messageStartUtc;
     bool complete {false};
     bool written {false};
+    QString band;
+    qint64 dialFrequency {0};
+    JttyDecodeStatus status {JttyDecodeStatus::RxInProgress};
     DecodeOperatingContext context;
   };
   QVector<JttyDecodeLine> m_jttyAllFreqLines;

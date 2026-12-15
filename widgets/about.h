@@ -12,6 +12,7 @@ namespace Ui {
 class CAboutDlg
   : public QDialog
 {
+  Q_OBJECT
 public:
 	explicit CAboutDlg(QWidget *parent = nullptr);
   ~CAboutDlg ();

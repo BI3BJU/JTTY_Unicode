@@ -1335,6 +1335,7 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
                                                     , m_config.frequencies ()
                                                     , &m_operatingFrequency.rx ()
                                                     , m_config.kHz_without_k ()
+                                                    , &m_mode
                                                     , this};
   ui->bandComboBox->setValidator (band_validator);
 
@@ -3913,7 +3914,11 @@ void MainWindow::displayDialFrequency ()
   }
 
   update_dynamic_property (ui->labDialFreq, "OOB", !valid);
-  ui->labDialFreq->setText (Radio::pretty_frequency_MHz_string (dial_frequency));
+  if (m_mode == "JTTY")
+    ui->labDialFreq->setText (QStringLiteral ("%1 MHz")
+                               .arg (QString::number (dial_frequency / 1e6, 'f', 3)));
+  else
+    ui->labDialFreq->setText (Radio::pretty_frequency_MHz_string (dial_frequency));
   if(m_mode=="MSK144" && !msk144qsy) m_msk144basefreq = dial_frequency;  // MSK144 QSY
 
   if (ui->actionBand_Buttons->isChecked()) check_button_color();  // update band buttons when dialling the VFO
@@ -11361,7 +11366,7 @@ void MainWindow::on_actionJTTY_triggered()
   m_wideGraph->setTol(ui->sbFtol_2->value());
   setDecodeHeadings("", "");
   updateJttyDecodeHeadings();
-  setDecodeTitles(tr ("All Decodes"), tr ("QSO Frequency"));
+  setDecodeTitles(tr ("History"), tr ("QSO Frequency"));
   applyModeUiState({ModeUiControl::TxFirst, ModeUiControl::TxFrequency,
                     ModeUiControl::RxFrequency, ModeUiControl::FrequencyTolerance,
                     ModeUiControl::Report, ModeUiControl::TrPeriod,

@@ -3325,6 +3325,33 @@ void Configuration::impl::read_settings ()
         }
     }
 
+  // Saved frequency tables from before JTTY support have no JTTY rows, which
+  // leaves the band selector empty whenever JTTY mode is active. Merge the
+  // built-in JTTY frequencies once so the band list can be used normally.
+  {
+    bool const hasJtty = std::any_of (frequencies_.frequency_list ().cbegin (),
+                                      frequencies_.frequency_list ().cend (),
+                                      [] (auto const& item) { return item.mode_ == Modes::JTTY; });
+    if (!hasJtty)
+      {
+        FrequencyList_v2_101 defaults {&bands_};
+        defaults.reset_to_defaults ();
+        FrequencyList_v2_101::FrequencyItems jttyDefaults;
+        for (auto const& item : defaults.frequency_list ())
+          {
+            if (item.mode_ == Modes::JTTY)
+              {
+                jttyDefaults.append (item);
+              }
+          }
+        if (!jttyDefaults.isEmpty ())
+          {
+            frequencies_.frequency_list_merge (jttyDefaults);
+            frequencies_.sort (FrequencyList_v2_101::frequency_column);
+          }
+      }
+  }
+
   stations_.station_list (settings_->value ("stations").value<StationList::Stations> ());
 
   auto highlight_items = settings_->value ("DecodeHighlighting", QVariant::fromValue (DecodeHighlightingModel::default_items ())).value<DecodeHighlightingModel::HighlightItems> ();

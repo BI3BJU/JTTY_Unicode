@@ -7,12 +7,15 @@
 #include "JttyReplay.hpp"
 #include "Logger.hpp"
 #include <QByteArray>
+#include <QColor>
 #include <QDateTime>
 #include <QFile>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QTextCodec>
 #include <QTextStream>
+#include <QTextBlockFormat>
+#include <QTextCharFormat>
 #include "Modulator/Modulator.hpp"
 #include <algorithm>
 #include <array>
@@ -82,12 +85,6 @@ namespace
   constexpr int jttyMessageSize = Jtty::maxDecodedLength;
   constexpr int jttyUpdateBufferSize = jttyMaxUpdates * jttyMessageSize;
 
-  QString formatJttyDecodeLine (float frequency, QString const& message)
-  {
-    QString const frequencyText = QStringLiteral("%1").arg(qRound(frequency), 4);
-    return message.isEmpty() ? frequencyText : frequencyText + QStringLiteral("  ") + message;
-  }
-
   // Decode pane line: frequency, S/N, direction (Tx/Rx), then the message.
   QString formatJttyDisplayLine (float frequency, float snr, QString const& direction,
                                  QString const& message)
@@ -97,6 +94,72 @@ namespace
     QString const head = frequencyText + QLatin1Char {' '} + snrText
       + QStringLiteral("  ") + direction;
     return message.isEmpty() ? head : head + QStringLiteral("  ") + message;
+  }
+
+  QString jttyStatusText (JttyDecodeStatus status)
+  {
+    switch (status)
+      {
+      case JttyDecodeStatus::TxInProgress:
+        return QCoreApplication::translate ("MainWindow", "Tx in progress");
+      case JttyDecodeStatus::TxComplete:
+        return QCoreApplication::translate ("MainWindow", "Tx complete");
+      case JttyDecodeStatus::TxAborted:
+        return QCoreApplication::translate ("MainWindow", "Tx aborted");
+      case JttyDecodeStatus::RxComplete:
+        return QCoreApplication::translate ("MainWindow", "Rx complete");
+      case JttyDecodeStatus::RxIncomplete:
+        return QCoreApplication::translate ("MainWindow", "Rx incomplete");
+      case JttyDecodeStatus::RxInProgress:
+      default:
+        return QCoreApplication::translate ("MainWindow", "Rx in progress");
+      }
+  }
+
+  QString jttyStatusLogCode (JttyDecodeStatus status)
+  {
+    switch (status)
+      {
+      case JttyDecodeStatus::TxInProgress: return QStringLiteral ("tx_start");
+      case JttyDecodeStatus::TxComplete: return QStringLiteral ("tx_done");
+      case JttyDecodeStatus::TxAborted: return QStringLiteral ("tx_abort");
+      case JttyDecodeStatus::RxComplete: return QStringLiteral ("rx_done");
+      case JttyDecodeStatus::RxIncomplete: return QStringLiteral ("rx_missing");
+      case JttyDecodeStatus::RxInProgress:
+      default: return QStringLiteral ("rx_start");
+      }
+  }
+
+  JttyDecodeStatus jttyStatusFromLogCode (QString const& code)
+  {
+    if (code == QStringLiteral ("tx_done")) return JttyDecodeStatus::TxComplete;
+    if (code == QStringLiteral ("tx_abort")) return JttyDecodeStatus::TxAborted;
+    if (code == QStringLiteral ("tx_start")) return JttyDecodeStatus::TxInProgress;
+    if (code == QStringLiteral ("rx_done")) return JttyDecodeStatus::RxComplete;
+    if (code == QStringLiteral ("rx_missing")) return JttyDecodeStatus::RxIncomplete;
+    return JttyDecodeStatus::RxInProgress;
+  }
+
+  JttyDecodeStatus jttyRxStatus (QString const& text, bool complete)
+  {
+    if (!complete) return JttyDecodeStatus::RxInProgress;
+    if (text.contains (QStringLiteral ("checksum missing"), Qt::CaseInsensitive)
+        || text.contains (QStringLiteral ("checksum"), Qt::CaseInsensitive)
+        || text.contains (QStringLiteral ("[校验缺失]"))
+        || text.contains (QChar {0xfffd}))
+      return JttyDecodeStatus::RxIncomplete;
+    return JttyDecodeStatus::RxComplete;
+  }
+
+  // History metadata line: actual dial frequency (MHz), audio frequency (Hz),
+  // and decoded/transmit status. Fields are pipe-separated in the UI.
+  QString formatJttyMetaLine (qint64 dialFrequency, float audioFrequency,
+                              JttyDecodeStatus status)
+  {
+    return QStringLiteral ("%1 MHz | %2 Hz | %3")
+      .arg (QString::number (dialFrequency / 1e6, 'f', 3))
+      .arg (qRound (audioFrequency))
+      .arg (jttyStatusText (status));
   }
 }
 
@@ -108,6 +171,7 @@ extern "C" {
   // the whole buffer -- see MainWindow::jtty_decode_windowed().
   void rjtty_sub_windowed_(short int d2[], int* k, int* nsps, int* nfa, int*nfb,
                   float* f0, float* ftol, int* istart0, int* istop);
+  void rjtty_skip_(int const* kz);
 
   void jtty_get_updates_(char text_blocks[], qint64 message_ids[],
                          float frequencies[], float start_tsync[], bool eom[],
@@ -162,12 +226,14 @@ void MainWindow::jtty_save_wav()
 
 void MainWindow::updateJttyDecodeHeadings()
 {
-  QString const prefix = ui->cbIncludeTime->isChecked()
+  // History pane: column headers are intentionally omitted (two-line layout).
+  ui->lh_decodes_headings_label->clear ();
+  ui->lh_decodes_headings_label->setVisible (false);
+  QString const right_prefix = ui->cbIncludeTime->isChecked()
     ? QStringLiteral ("  ") + tr ("UTC") + QStringLiteral ("  ") + tr ("Freq")
       + QStringLiteral ("  ")
     : tr ("Freq") + QStringLiteral ("  ");
-  ui->lh_decodes_headings_label->setText(prefix + tr ("Message"));
-  ui->rh_decodes_headings_label->setText(prefix + tr ("Message"));
+  ui->rh_decodes_headings_label->setText(right_prefix + tr ("Message"));
 }
 
 void MainWindow::on_cbIncludeTime_toggled(bool)
@@ -183,23 +249,11 @@ void MainWindow::renderJttyAllFreqLines()
 {
   if (m_jttyAllFreqLines.isEmpty()) return;
 
-  QStringList displayLines;
-  for (auto const& line : m_jttyAllFreqLines) {
-    QString displayLine = formatJttyDisplayLine (
-      line.frequency, line.snr, line.isTx ? tr ("Tx") : tr ("Rx"),
-      Jtty::wrapMessage (line.text));
-    if (ui->cbLowerCase->isChecked ()) displayLine = displayLine.toLower ();
-    if (ui->cbIncludeTime->isChecked ()) {
-      QDateTime const utc = line.messageStartUtc.toUTC ();
-      if (utc.isValid ())
-        displayLine = utc.toString ("yyyy-MM-dd hh:mm:ss") + " " + displayLine;
-    }
-    displayLines.append (displayLine);
-  }
-
-  QTextCharFormat format;
-  format.setFont (ui->decodedTextBrowser->contentFont ());
-
+  QTextCharFormat const baseFormat = [&] {
+    QTextCharFormat f;
+    f.setFont (ui->decodedTextBrowser->contentFont ());
+    return f;
+  }();
   QTextCursor cursor = ui->decodedTextBrowser->textCursor ();
   if (m_jttyAllFreqsGroupStart.isValid ()) {
     cursor.setPosition (m_jttyAllFreqsGroupStart.position ());
@@ -210,7 +264,45 @@ void MainWindow::renderJttyAllFreqLines()
     if (cursor.position () > 0) cursor.insertBlock ();
   }
   m_jttyAllFreqsGroupStart = cursor.block ();
-  cursor.insertText (displayLines.join (QChar {'\n'}), format);
+
+  QTextBlockFormat const leftFormat = [] {
+    QTextBlockFormat f;
+    f.setAlignment (Qt::AlignLeft);
+    return f;
+  }();
+  QTextBlockFormat const rightFormat = [] {
+    QTextBlockFormat f;
+    f.setAlignment (Qt::AlignRight);
+    return f;
+  }();
+
+  bool firstLine = true;
+  for (auto const& line : m_jttyAllFreqLines) {
+    QString metaLine = formatJttyMetaLine (line.dialFrequency, line.frequency,
+                                           line.status);
+    QString message = Jtty::wrapMessage (line.text);
+    if (ui->cbLowerCase->isChecked ()) {
+      message = message.toLower ();
+    }
+    if (ui->cbIncludeTime->isChecked ()) {
+      QDateTime const utc = line.messageStartUtc.toUTC ();
+      if (utc.isValid ())
+        metaLine = utc.toString ("yyyy-MM-dd hh:mm:ss") + " | " + metaLine;
+    }
+
+    auto const& blockFormat = line.isTx ? rightFormat : leftFormat;
+    QTextCharFormat const& msgFormat = baseFormat;
+
+    if (!firstLine) cursor.insertBlock (blockFormat, baseFormat);
+    else cursor.setBlockFormat (blockFormat);
+    cursor.setCharFormat (baseFormat);
+    cursor.insertText (metaLine, baseFormat);
+
+    cursor.insertBlock (blockFormat, msgFormat);
+    cursor.insertText (message, msgFormat);
+    firstLine = false;
+  }
+
   ui->decodedTextBrowser->setTextCursor (cursor);
   ui->decodedTextBrowser->ensureCursorVisible ();
 }
@@ -258,18 +350,25 @@ void MainWindow::renderJttyQsoLines()
 }
 
 // Restore the receive list from ALL.TXT so restarting the application shows the
+void MainWindow::appendJttyLogLine (qint64, float frequency, bool,
+                                    QString const& text, QDateTime const& messageStartUtc,
+                                    qint64 dialFrequency, JttyDecodeStatus status)
+{
+  QFile file {m_config.writeable_data_dir ().absoluteFilePath (QStringLiteral ("JTTY_Unicode.txt"))};
+  if (!file.open (QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return;
+  QTextStream out (&file);
+  out.setCodec ("UTF-8");
+  out << messageStartUtc.toUTC ().toString (QStringLiteral ("yyyy-MM-dd hh:mm:ss"))
+      << QStringLiteral (" | ") << QString::number (dialFrequency / 1e6, 'f', 3)
+      << QStringLiteral (" MHz | ") << qRound (frequency) << QStringLiteral (" Hz | ")
+      << jttyStatusLogCode (status)
+      << QStringLiteral (" | ") << text << QLatin1Char {'\n'};
+}
+
 // previously saved JTTY messages (Rx lines only; Tx lines stay file-only).
 void MainWindow::loadJttyHistory ()
 {
   constexpr int maxHistory = 300;
-
-  QFile file {m_config.writeable_data_dir ().absoluteFilePath (QStringLiteral ("ALL.TXT"))};
-  if (!file.open (QIODevice::ReadOnly)) return;
-  QByteArray const contents = file.readAll ();
-  QTextCodec* legacyCodec = QTextCodec::codecForName ("GBK");
-
-  QRegularExpression const pattern {QStringLiteral (
-    R"(^(\d{6}_\d{6})\s+[0-9.]+\s+(Rx|Tx)\s+JTTY\s+(-?\d+)\s+-?[0-9.]+\s+(\d+)(?:\s(.*))?$)")};
 
   struct Entry
   {
@@ -278,29 +377,37 @@ void MainWindow::loadJttyHistory ()
     int snr;
     QString text;
     bool isTx;
+    qint64 dialFrequency;
+    JttyDecodeStatus status;
   };
   QVector<Entry> entries;
 
-  for (QByteArray const& rawLine : contents.split ('\n'))
+  QFile jttyLog {m_config.writeable_data_dir ().absoluteFilePath (QStringLiteral ("JTTY_Unicode.txt"))};
+  if (jttyLog.open (QIODevice::ReadOnly))
     {
-      QByteArray bytes = rawLine;
-      if (bytes.endsWith ('\r')) bytes.chop (1);
-      QString line = QString::fromUtf8 (bytes);
-      if (legacyCodec && line.contains (QChar (0xFFFD)))
+      // Current format: time | 14.090 MHz | 1500 Hz | status_code | text.
+      // Older lines (including the former "20m" band field) do not match and are ignored.
+      QRegularExpression const logPattern {QStringLiteral (
+        R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \| ([0-9]+\.[0-9]{3}) MHz \| ([0-9]+) Hz \| ([a-z_]+) \| (.*)$)")};
+      for (QString const& line : QString::fromUtf8 (jttyLog.readAll ()).split ('\n'))
         {
-          // Pre-UTF-8 builds wrote the log in the system code page.
-          line = legacyCodec->toUnicode (bytes);
+          auto const match = logPattern.match (line);
+          if (!match.hasMatch ()) continue;
+          QDateTime utc = QDateTime::fromString (match.captured (1),
+                                                 QStringLiteral ("yyyy-MM-dd hh:mm:ss"));
+          if (!utc.isValid ()) continue;
+          utc.setTimeSpec (Qt::UTC);
+          QString const code = match.captured (4);
+          entries.append ({utc, match.captured (3).toInt (), 0, match.captured (5),
+                           code.startsWith (QStringLiteral ("tx_")),
+                           qRound64 (match.captured (2).toDouble () * 1e6),
+                           jttyStatusFromLogCode (code)});
         }
-      auto const match = pattern.match (line);
-      if (!match.hasMatch ()) continue;
-      QString const stamp = match.captured (1);
-      QDate const date (2000 + stamp.left (2).toInt (), stamp.mid (2, 2).toInt (),
-                        stamp.mid (4, 2).toInt ());
-      QTime const time = QTime::fromString (stamp.mid (7, 6), QStringLiteral ("hhmmss"));
-      QDateTime const utc (date, time, Qt::UTC);
-      if (!utc.isValid ()) continue;
-      entries.append ({utc, match.captured (4).toInt (), match.captured (3).toInt (),
-                       match.captured (5), match.captured (2) == QStringLiteral ("Tx")});
+      if (!entries.isEmpty ())
+        {
+          LOG_INFO (QString ("JTTY history: restored %1 messages from JTTY_Unicode.txt")
+                      .arg (entries.size ()));
+        }
     }
 
   if (entries.isEmpty ()) return;
@@ -308,7 +415,7 @@ void MainWindow::loadJttyHistory ()
     {
       entries.remove (0, entries.size () - maxHistory);
     }
-  LOG_INFO (QString ("JTTY history: restored %1 messages from ALL.TXT")
+  LOG_INFO (QString ("JTTY history: restored %1 messages from JTTY_Unicode.txt")
               .arg (entries.size ()));
 
   m_jttyAllFreqLines.clear ();
@@ -329,7 +436,12 @@ void MainWindow::loadJttyHistory ()
       line.text = localizedJttyText (entry.text);
       line.sequenceStart = entry.utc.toMSecsSinceEpoch () / 1000.0;
       line.messageStartUtc = entry.utc;
-      line.complete = true;
+      line.dialFrequency = entry.dialFrequency;
+      line.status = entry.status;
+      line.complete = entry.status == JttyDecodeStatus::TxComplete
+        || entry.status == JttyDecodeStatus::TxAborted
+        || entry.status == JttyDecodeStatus::RxComplete
+        || entry.status == JttyDecodeStatus::RxIncomplete;
       line.written = true;       // never append these to ALL.TXT again
       m_jttyAllFreqLines.append (line);
     }
@@ -399,6 +511,13 @@ void MainWindow::removeJttyRecordsFromAllTxt ()
 
 bool MainWindow::jtty_decode(int k, int istart0, int istop)
 {
+  // No reception while our transmitter is active.
+  if (m_jttyTxActive || m_transmitting)
+    {
+      int const skipTo = dec_data.params.kin;
+      rjtty_skip_ (&skipTo);
+      return false;
+    }
   auto jttyLineDateTimeUtc = [this, k] (float tsync) -> QDateTime {
     if (m_diskData && m_UTCdiskDateTime.isValid()) {
       return m_UTCdiskDateTime.addMSecs(qRound64(1000.0 * tsync)).toUTC();
@@ -475,16 +594,28 @@ bool MainWindow::jtty_decode(int k, int istart0, int istop)
           decodeLine.sequenceStart = update.sequenceStart;
           decodeLine.messageStartUtc = jttyLineDisplayDateTimeUtc (update.sequenceStart);
           decodeLine.complete = update.complete;
+          decodeLine.band = ui->bandComboBox->currentText();
+          decodeLine.dialFrequency = m_operatingFrequency.rx ();
+          decodeLine.status = jttyRxStatus (update.text, update.complete);
           decodeLine.context = currentDecodeOperatingContext();
           decodeLine.context.sequenceStart = jttyLineDateTimeUtc(update.sequenceStart);
           return decodeLine;
       });
 
+  // Keep receiver status/band current as a message grows or completes.
+  for (auto& line : m_jttyAllFreqLines) {
+      if (line.band.isEmpty ()) line.band = ui->bandComboBox->currentText ();
+      if (!line.isTx) line.status = jttyRxStatus (line.text, line.complete);
+  }
+
   if (allHistoryChanged) renderJttyAllFreqLines ();
 
   for (auto& known : m_jttyAllFreqLines) {
-      if (known.complete && !known.written) {
-          write_all("Rx", formatJttyDecodeLine(known.frequency, known.text), &known.context, known.snr);
+      if (!known.isTx && !known.written
+          && (known.status == JttyDecodeStatus::RxComplete
+              || known.status == JttyDecodeStatus::RxIncomplete)) {
+          appendJttyLogLine (known.messageId, known.frequency, false, known.text,
+                             known.messageStartUtc, known.dialFrequency, known.status);
           known.written = true;
       }
   }
@@ -785,7 +916,6 @@ void MainWindow::completeJttyTxEnqueue(qint64 requestId, QString const& message,
   }
   m_jttyTxActive = true;
   m_transmitting = true;
-  write_all("Tx", message);
   {
     // Own transmissions belong in All Decodes too, marked Tx.
     JttyDecodeLine txLine;
@@ -797,6 +927,9 @@ void MainWindow::completeJttyTxEnqueue(qint64 requestId, QString const& message,
     txLine.messageStartUtc = QDateTime::currentDateTimeUtc();
     txLine.sequenceStart = txLine.messageStartUtc.toMSecsSinceEpoch() / 1000.0;
     txLine.complete = true;
+    txLine.band = ui->bandComboBox->currentText();
+    txLine.dialFrequency = m_operatingFrequency.rx ();
+    txLine.status = JttyDecodeStatus::TxInProgress;
     txLine.written = true;
     m_jttyAllFreqLines.append(txLine);
     renderJttyAllFreqLines();
@@ -935,6 +1068,14 @@ void MainWindow::interruptJttyTx()
   } else {
     m_jttyTxQueue->clear(m_jttyTxQueueEpoch);
   }
+  for (auto& line : m_jttyAllFreqLines) {
+      if (line.isTx && line.status == JttyDecodeStatus::TxInProgress) {
+          line.status = JttyDecodeStatus::TxAborted;
+          appendJttyLogLine (line.messageId, line.frequency, true, line.text,
+                             line.messageStartUtc, line.dialFrequency, line.status);
+      }
+  }
+  renderJttyAllFreqLines ();
   resetJttyTxState();
 }
 
@@ -956,6 +1097,14 @@ void MainWindow::onJttyBackendDrained(TxAudioQueueDrainState drain)
 
   auto const completedRequestIds = takeCompletedJttyTextRequests(
     drain.epoch, drain.total_at_drain);
+  for (auto& line : m_jttyAllFreqLines) {
+      if (line.isTx && line.status == JttyDecodeStatus::TxInProgress) {
+          line.status = JttyDecodeStatus::TxComplete;
+          appendJttyLogLine (line.messageId, line.frequency, true, line.text,
+                             line.messageStartUtc, line.dialFrequency, line.status);
+      }
+  }
+  renderJttyAllFreqLines ();
   resetJttyTxState();
   stopTx();
   for (auto const requestId : completedRequestIds) {
@@ -1045,6 +1194,8 @@ void MainWindow::handleJttyTxWatchdog()
 
 void MainWindow::resetJttyTxState()
 {
+  int const skipTo = dec_data.params.kin;
+  rjtty_skip_ (&skipTo);
   m_jttyTxWatchdog.stop();
   m_jttyTxActive = false;
   m_jttyTxQueueProgress = {};
@@ -1110,7 +1261,9 @@ void MainWindow::flushJttyDecodeLines()
     if (line.written) continue;
     QString const text = line.text.trimmed();
     if (text.isEmpty()) continue;
-    write_all("Rx", formatJttyDecodeLine(line.frequency, text), &line.context, line.snr);
+    if (!line.complete) line.status = JttyDecodeStatus::RxIncomplete;
+    appendJttyLogLine(line.messageId, line.frequency, line.isTx, text,
+                      line.messageStartUtc, line.dialFrequency, line.status);
     line.written = true;
   }
 }

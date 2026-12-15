@@ -859,6 +859,14 @@ QVariant FrequencyList_v2_101::impl::data (QModelIndex const& index, int role) c
             case Qt::DisplayRole:
               {
                 auto const& band = bands_->find (frequency_item.frequency_);
+                if (frequency_item.mode_ == Modes::JTTY)
+                  {
+                    // JTTY band picker: simplified "14.090 MHz (20m)" rows, no
+                    // preferred marker and no thousands-space grouping.
+                    item = QString::number (frequency_item.frequency_ / 1e6, 'f', 3)
+                      + " MHz (" + (band.isEmpty() ? "OOB" : band) + ")";
+                    break;
+                  }
                 QString desc_text;
                 desc_text = frequency_item.description_.isEmpty() ? "" : " \u2502 " + frequency_item.description_;
                 item = (frequency_item.preferred_ ? "\u2055 " : "") +

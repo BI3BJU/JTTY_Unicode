@@ -329,6 +329,32 @@
         <source>OK</source>
         <translation>OK</translation>
     </message>
+
+    <message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/about.cpp" line="18"/>
+        <source>Developed from the open-source WSJT-X™ codebase for weak-signal amateur radio communication.&lt;br /&gt;&lt;br /&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/about.cpp" line="19"/>
+        <source>BI3BJU implemented Unicode transmission over JTTY: UTF-8 multi-frame encoding, CRC-8 verification, and cross-frame character reassembly.&lt;br /&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/about.cpp" line="21"/>
+        <source>Open source: &lt;a href=&quot;https://github.com/BI3BJU&quot;&gt;https://github.com/BI3BJU&lt;/a&gt;&lt;br /&gt;&lt;br /&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/about.cpp" line="29"/>
+        <source>Thanks to everyone who has contributed to this project.&lt;br /&gt;&lt;br /&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/about.cpp" line="30"/>
+        <source>Released under the GNU General Public License (GPL) v3.&lt;br /&gt;&lt;br /&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>CabrilloLog</name>
@@ -8000,7 +8026,55 @@ Type 1 Suffixes:    /0 /1 /2 /3 /4 /5 /6 /7 /8 /9 /A /P</source>
 
 Type 1 Suffixes:    /0 /1 /2 /3 /4 /5 /6 /7 /8 /9 /A /P</translation>
     </message>
-<message><source>Tx</source><translation>Tx</translation></message><message><source>Rx</source><translation>Rx</translation></message><message><source>[校验缺失]</source><translation>[checksum missing]</translation></message><message><source>Freq</source><translation>Freq</translation></message><message><source>Erase JTTY records</source><translation>Erase JTTY records</translation></message><message><source>Erase all JTTY records from the display and from ALL.TXT? Records of other modes are kept.</source><translation>Erase all JTTY records from the display and from ALL.TXT? Records of other modes are kept.</translation></message><message><source>UTC</source><translation>UTC</translation></message></context>
+<message><source>Tx</source><translation>Tx</translation></message><message><source>Rx</source><translation>Rx</translation></message><message><source>[校验缺失]</source><translation>[checksum missing]</translation></message><message><source>Freq</source><translation>Freq</translation></message><message><source>Erase JTTY records</source><translation>Erase JTTY records</translation></message><message><source>Erase all JTTY records from the display and from ALL.TXT? Records of other modes are kept.</source><translation>Erase all JTTY records from the display and from ALL.TXT? Records of other modes are kept.</translation></message><message><source>UTC</source><translation>UTC</translation></message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="101"/>
+        <source>Tx in progress</source>
+        <translation type="unfinished"></translation>
+    </message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="103"/>
+        <source>Tx complete</source>
+        <translation type="unfinished"></translation>
+    </message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="105"/>
+        <source>Tx aborted</source>
+        <translation type="unfinished"></translation>
+    </message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="107"/>
+        <source>Rx complete</source>
+        <translation type="unfinished"></translation>
+    </message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="109"/>
+        <source>Rx incomplete</source>
+        <translation type="unfinished"></translation>
+    </message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="112"/>
+        <source>Rx in progress</source>
+        <translation type="unfinished"></translation>
+    </message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="228"/>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="231"/>
+        <source>Band</source>
+        <translation type="unfinished"></translation>
+    </message>
+<message>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="229"/>
+        <location filename="C:/wsjtx-3.2.0-rc1/widgets/mainwindow_jtty.cpp" line="232"/>
+        <source>Status</source>
+        <translation type="unfinished"></translation>
+    </message>
+
+    <message>
+        <source>History</source>
+        <translation>History</translation>
+    </message>
+</context>
 <context>
     <name>MessageAveraging</name>
     <message>

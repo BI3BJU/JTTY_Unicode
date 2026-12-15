@@ -4,6 +4,7 @@
 #include <QString>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QRegularExpression>
 
 #include "models/Bands.hpp"
 #include "models/FrequencyList.hpp"
@@ -15,6 +16,7 @@ LiveFrequencyValidator::LiveFrequencyValidator (QComboBox * combo_box
                                                 , FrequencyList_v2_101 const * frequencies
                                                 , Frequency const * nominal_frequency
                                                 , bool kHz_without_k
+                                                , QString const * mode
                                                 , QWidget * parent)
   : QRegExpValidator {
       QRegExp {       // frequency in MHz or band
@@ -35,6 +37,7 @@ LiveFrequencyValidator::LiveFrequencyValidator (QComboBox * combo_box
   , nominal_frequency_ {nominal_frequency}
   , combo_box_ {combo_box}
   , kHz_without_k_ {kHz_without_k}
+  , mode_ {mode}
 {
   connect (combo_box_->lineEdit (), &QLineEdit::textEdited, this,
            [this] (QString const&) {user_edited_ = true;});
@@ -42,6 +45,12 @@ LiveFrequencyValidator::LiveFrequencyValidator (QComboBox * combo_box
 
 auto LiveFrequencyValidator::validate (QString& input, int& pos) const -> State
 {
+  if (mode_ && *mode_ == QStringLiteral ("JTTY") && user_edited_)
+    {
+      // JTTY custom dial input: absolute MHz, at most three decimal places.
+      QRegExp const jtty_re {QStringLiteral (R"(^\d{0,3}(\.\d{0,3})?$)")};
+      return jtty_re.exactMatch (input) ? Intermediate : Invalid;
+    }
   auto state = QRegExpValidator::validate (input, pos);
   // by never being Acceptable we force fixup calls on ENTER or
   // losing focus
@@ -54,6 +63,33 @@ void LiveFrequencyValidator::fixup (QString& input) const
   user_edited_ = false;
   Frequency requested_frequency {0};
   bool has_requested_frequency {false};
+  if (mode_ && *mode_ == QStringLiteral ("JTTY"))
+    {
+      if (!user_edited) return;
+      // Custom JTTY dial: absolute MHz, at most three decimal places.
+      static QRegularExpression const jtty_re {QStringLiteral (R"(^(\d{1,3})(?:\.(\d{0,3}))?$)")};
+      auto const match = jtty_re.match (input);
+      if (match.hasMatch ())
+        {
+          qint64 const fractional = match.captured (2).leftJustified (3, '0').toLongLong ();
+          requested_frequency = match.captured (1).toLongLong () * 1000000
+            + fractional * 1000;
+          input = bands_->find (requested_frequency);
+          has_requested_frequency = true;
+        }
+      else
+        {
+          // Invalid input: restore the current dial's band text.
+          input = bands_->find (*nominal_frequency_);
+        }
+      if (bands_->oob () == input)
+        combo_box_->lineEdit ()->setStyleSheet ("QLineEdit {color: yellow; background-color : red;}");
+      else
+        combo_box_->lineEdit ()->setStyleSheet ({});
+      combo_box_->setCurrentText (input);
+      if (has_requested_frequency) Q_EMIT valid (requested_frequency);
+      return;
+    }
   QRegExpValidator::fixup (input);
   if (!bands_->oob ().startsWith (input))
     {

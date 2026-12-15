@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QRegExpValidator>
+#include <QString>
 
 #include "Radio.hpp"
 #include "Configuration.hpp"
@@ -39,6 +40,7 @@ public:
                           , FrequencyList_v2_101 const * frequencies // working frequencies model
                           , Frequency const * nominal_frequency
                           , bool kHz_without_k
+                          , QString const * mode = nullptr
                           , QWidget * parent = nullptr);
 
   State validate (QString& input, int& pos) const override;
@@ -52,6 +54,7 @@ private:
   Frequency const * nominal_frequency_;
   QComboBox * combo_box_;
   bool kHz_without_k_ = false;
+  QString const * mode_ = nullptr;
   mutable bool user_edited_ = false;
 };
 
