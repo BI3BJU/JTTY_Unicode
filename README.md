@@ -3,6 +3,12 @@
 
 # JTTY Unicode
 
+[![Version](https://img.shields.io/badge/VERSION-3.2.0--rc1.261215-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode)
+[![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS-0078D6?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode)
+[![License](https://img.shields.io/badge/LICENSE-GPLv3-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode/blob/main/COPYING)
+[![Release](https://img.shields.io/badge/RELEASE-3.2.0--rc1.261215-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode/releases)
+[![Download](https://img.shields.io/badge/DOWNLOAD-WINDOWS-success?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode/releases)
+
 ## Weak-Signal Communication Software with Unicode JTTY
 
 JTTY Unicode is an open-source fork of WSJT-X™, developed from the WSJT-X
