@@ -277,7 +277,7 @@ namespace Jtty
 
     inline int utf8Bytes (uint codePoint)
     {
-      return codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : 3;
+      return codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
     }
 
     inline int utf16Offset (QVector<uint> const& points, int index)
@@ -332,12 +332,6 @@ namespace Jtty
     QVector<uint> const points = text.toUcs4 ();
     for (int i = 0; i < points.size (); ++i) {
       uint const cp = points.at (i);
-      if (cp > 0xFFFF) {
-        result.error = InputError::IllegalCharacter;
-        result.errorOffset = detail::utf16Offset (points, i);
-        result.errorCharacter = QChar::highSurrogate (cp);
-        return result;
-      }
       if (detail::rejectedCategory (QChar::category (cp))) {
         result.error = InputError::IllegalCharacter;
         result.errorOffset = detail::utf16Offset (points, i);

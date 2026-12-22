@@ -70,7 +70,8 @@ contains
     byte_value = iachar (c)
     ok = (byte_value >= 32 .and. byte_value <= 126) .or. &
          (byte_value >= 194 .and. byte_value <= 223) .or. &
-         (byte_value >= 224 .and. byte_value <= 239)
+         (byte_value >= 224 .and. byte_value <= 239) .or. &
+         (byte_value >= 240 .and. byte_value <= 244)
   end function jtty_unicode_lead_byte
 
   subroutine jtty_unicode_pack (message, nbytes, c32, nframes, valid)
