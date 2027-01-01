@@ -35,6 +35,21 @@ Open source: <https://github.com/BI3BJU>
 
 The extension is backward compatible with the native JTTY frame format.
 
+## Beacons
+
+- **Local radio beacon** — sends the current JTTY Unicode text on the audio channel; an
+  empty input uses your callsign. Click **Beacon** once to send once; double-click starts
+  automatic beacons immediately and then repeats every 4–1440 minutes. The input is cleared
+  after a local beacon send; later empty cycles use the callsign.
+- **Network beacon** — advertises `[JTTY_Unicode][<freq6>_<off4>]` over APRS-IS
+  (3.000–30.000 MHz; optional 300–3000 Hz offset). Received APRS-IS beacons are filtered by
+  the current Maidenhead-grid position, a 1–20000 km radius and a 16–1440 minute time window.
+- The **Beacon** button sits to the right of the `Tx_Message` field; right-click it for
+  settings.
+- Network-only operation does not occupy the audio channel and does not block local receive
+  or transmit. Network beacon history is kept in memory and is never written to
+  `JTTY_Unicode.txt`; beacon settings are session-only.
+
 ## JTTY Unicode extension frame format
 
 JTTY Unicode extension frames use the native JTTY physical layer: 1.888-second
