@@ -4074,10 +4074,26 @@ Double-click to reset to the standard 73 message</string>
                  </property>
                 </widget>
                </item>
-               <item row="1" column="1" colspan="4">
+               <item row="1" column="1" colspan="3">
                 <widget class="QLineEdit" name="Tx_Message">
                  <property name="toolTip">
                   <string>Press Enter to send and clear the message.</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="4">
+                <widget class="QPushButton" name="pbJttyBeacon">
+                 <property name="minimumSize">
+                  <size>
+                   <width>70</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="toolTip">
+                  <string>Beacon: click once to send once, double-click to start or stop automatic beacons, right-click for settings.</string>
+                 </property>
+                 <property name="text">
+                  <string>Beacon</string>
                  </property>
                 </widget>
                </item>

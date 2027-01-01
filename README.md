@@ -3,10 +3,10 @@
 
 # JTTY Unicode
 
-[![Version](https://img.shields.io/badge/VERSION-3.2.0--rc1.261222-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode)
+[![Version](https://img.shields.io/badge/VERSION-3.2.0--rc1.270101-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode)
 [![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS-0078D6?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode)
 [![License](https://img.shields.io/badge/LICENSE-GPLv3-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode/blob/main/COPYING)
-[![Release](https://img.shields.io/badge/RELEASE-3.2.0--rc1.261222-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode/releases)
+[![Release](https://img.shields.io/badge/RELEASE-3.2.0--rc1.270101-blue?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode/releases)
 [![Download](https://img.shields.io/badge/DOWNLOAD-WINDOWS-success?style=for-the-badge)](https://github.com/BI3BJU/JTTY_Unicode/releases)
 
 ## Weak-Signal Communication Software with Unicode JTTY
@@ -18,7 +18,7 @@ WSJT-X mode set and adds Unicode text transmission over JTTY.
 BI3BJU implemented Unicode transmission over JTTY: UTF-8 multi-frame encoding,
 CRC-8 verification, and cross-frame character reassembly.
 
-Current version: **3.2.0-rc1.261222**
+Current version: **3.2.0-rc1.270101**
 
 Open source: <https://github.com/BI3BJU>
 
@@ -156,10 +156,10 @@ protocol and decode each other directly:
 - The Android app's whole-passband decoder (300–2700 Hz) and the Windows wideband
   search decode the signal without forcing the Rx frequency marker onto the
   sender's audio offset.
-- Verified with **Windows 3.2.0-rc1.261222** and **Android 0.1.0.261222**.
+- Verified with **Windows 3.2.0-rc1.270101** and **Android 0.1.0.270101**.
 
 For Unicode text, both ends need a build with the Unicode extension
-(Windows 3.2.0-rc1.261222+ / Android 0.1.0.261222+). Native JTTY remains
+(Windows 3.2.0-rc1.270101+ / Android 0.1.0.270101+). Native JTTY remains
 compatible with unmodified WSJT-X 3.2.
 
 ## Programs

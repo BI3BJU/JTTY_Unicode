@@ -1462,6 +1462,7 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
 
   m_jttyTxWatchdog.setSingleShot(true);
   connect(&m_jttyTxWatchdog, &QTimer::timeout, this, &MainWindow::handleJttyTxWatchdog);
+  initializeJttyBeacon();
 
   m_refSpecTimer.setInterval(1000);
   connect(&m_refSpecTimer, &QTimer::timeout, this, &MainWindow::updateReferenceSpectrumCountdown);
@@ -4075,6 +4076,35 @@ bool MainWindow::eventFilter (QObject * object, QEvent * event)
       return QObject::eventFilter (object, event);
     }
 
+  if (object == ui->pbJttyBeacon && event->type() == QEvent::MouseButtonRelease)
+    {
+      auto const *mouse = static_cast<QMouseEvent *> (event);
+      if (mouse->button () == Qt::LeftButton)
+        {
+          if (m_jttyBeaconSettings.sendRadio || m_jttyBeaconSettings.sendNetwork)
+            {
+              if (m_jttyBeaconAuto)
+                {
+                  stopJttyBeaconAuto (true);
+                }
+              else if (!(m_jttyTxActive || m_transmitting || m_tune)
+                       || m_jttyBeaconSettings.sendNetwork)
+                {
+                  if (m_jttyBeaconClickTimer.isActive ())
+                    {
+                      m_jttyBeaconClickTimer.stop ();
+                      startJttyBeaconAuto ();
+                    }
+                  else
+                    {
+                      m_jttyBeaconClickTimer.start ();
+                    }
+                }
+            }
+          return true;
+        }
+    }
+
   if ((object == ui->QSO_controls_widget
        || (m_modeCheckboxRow && object == m_modeCheckboxRow->parentWidget ()))
       && (event->type () == QEvent::Resize || event->type () == QEvent::LayoutRequest))
@@ -4388,6 +4418,7 @@ void MainWindow::closeEvent(QCloseEvent * e)
   PerformanceTrace::Phase close {"window.close"};
   cancelPendingFt8Decode ("application closing");
   m_closing = true;
+  shutdownJttyBeacon();
   m_jt9ProcessPhase = Jt9ProcessPhase::Closing;
   m_decoderShutdownTimer.stop ();
   m_decoderTerminateTimer.stop ();
@@ -11605,6 +11636,8 @@ void MainWindow::on_actionFreqCal_triggered()
 
 void MainWindow::switch_mode (Mode mode)
 {
+  if (mode != Modes::JTTY && m_jttyNetBeacon) shutdownJttyBeacon();
+  else if (mode == Modes::JTTY && m_jttyNetBeacon) syncJttyNetBeacon();
   clear_generated_message_error ();
   if (m_mode != "Q65" || mode != Modes::Q65) {
     m_q65PileupCopiedLastRxCall.clear();

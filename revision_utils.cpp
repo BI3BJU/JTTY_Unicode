@@ -98,7 +98,7 @@ QString version (bool include_patch)
   if (include_patch)
     {
       // Fork build stamp: WSJT-X base version + release channel + build date.
-      v += "." TO_STRING__ (PROJECT_VERSION_PATCH) + QString {BUILD_TYPE_REVISION} + QString {".261222"};
+      v += "." TO_STRING__ (PROJECT_VERSION_PATCH) + QString {BUILD_TYPE_REVISION} + QString {".270101"};
     }
 #else
   QString v {"Not for Release"};

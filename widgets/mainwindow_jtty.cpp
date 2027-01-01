@@ -5,17 +5,28 @@
 #include "JttyMessages.hpp"
 #include "JttyN1mm.hpp"
 #include "JttyReplay.hpp"
+#include "jttynetbeacon.h"
 #include "Logger.hpp"
+#include <QApplication>
 #include <QByteArray>
+#include <QCheckBox>
 #include <QColor>
 #include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QFile>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QRegularExpression>
+#include <QSpinBox>
 #include <QTextCodec>
 #include <QTextStream>
 #include <QTextBlockFormat>
 #include <QTextCharFormat>
+#include <QTimer>
 #include "Modulator/Modulator.hpp"
 #include <algorithm>
 #include <array>
@@ -110,6 +121,10 @@ namespace
         return QCoreApplication::translate ("MainWindow", "Rx complete");
       case JttyDecodeStatus::RxIncomplete:
         return QCoreApplication::translate ("MainWindow", "Rx incomplete");
+      case JttyDecodeStatus::NetBeaconTx:
+        return QCoreApplication::translate ("MainWindow", "Send network beacon");
+      case JttyDecodeStatus::NetBeaconRx:
+        return QCoreApplication::translate ("MainWindow", "Receive network beacon");
       case JttyDecodeStatus::RxInProgress:
       default:
         return QCoreApplication::translate ("MainWindow", "Rx in progress");
@@ -125,6 +140,8 @@ namespace
       case JttyDecodeStatus::TxAborted: return QStringLiteral ("tx_abort");
       case JttyDecodeStatus::RxComplete: return QStringLiteral ("rx_done");
       case JttyDecodeStatus::RxIncomplete: return QStringLiteral ("rx_missing");
+      case JttyDecodeStatus::NetBeaconTx: return QStringLiteral ("net_beacon_tx");
+      case JttyDecodeStatus::NetBeaconRx: return QStringLiteral ("net_beacon_rx");
       case JttyDecodeStatus::RxInProgress:
       default: return QStringLiteral ("rx_start");
       }
@@ -137,6 +154,8 @@ namespace
     if (code == QStringLiteral ("tx_start")) return JttyDecodeStatus::TxInProgress;
     if (code == QStringLiteral ("rx_done")) return JttyDecodeStatus::RxComplete;
     if (code == QStringLiteral ("rx_missing")) return JttyDecodeStatus::RxIncomplete;
+    if (code == QStringLiteral ("net_beacon_tx")) return JttyDecodeStatus::NetBeaconTx;
+    if (code == QStringLiteral ("net_beacon_rx")) return JttyDecodeStatus::NetBeaconRx;
     return JttyDecodeStatus::RxInProgress;
   }
 
@@ -156,10 +175,13 @@ namespace
   QString formatJttyMetaLine (qint64 dialFrequency, float audioFrequency,
                               JttyDecodeStatus status)
   {
-    return QStringLiteral ("%1 MHz | %2 Hz | %3")
-      .arg (QString::number (dialFrequency / 1e6, 'f', 3))
-      .arg (qRound (audioFrequency))
-      .arg (jttyStatusText (status));
+    QString result = QStringLiteral ("%1 MHz")
+      .arg (QString::number (dialFrequency / 1e6, 'f', 3));
+    if (audioFrequency >= 0.0f) {
+      result += QStringLiteral (" | %1 Hz").arg (qRound (audioFrequency));
+    }
+    result += QStringLiteral (" | %1").arg (jttyStatusText (status));
+    return result;
   }
 }
 
@@ -1031,6 +1053,9 @@ void MainWindow::handleJttyContestSerial(QString const& message)
 
 void MainWindow::abort_jtty_tx()
 {
+   if (m_jttyBeaconLocalInFlight) {
+      finishJttyBeaconLocal(m_jttyBeaconLocalRequestId);
+   }
    noteTxStopReason (TxEvidence::TxStopReason::UserHalt);
    interruptJttyTx();
 
@@ -1539,3 +1564,454 @@ MMTTYIF *MainWindow::getMmttyIf() const {
     return m_mmttyif;
 }
 #endif
+
+namespace
+{
+  bool jttyAprsGridCenter(QString const& grid, double &lat, double &lon)
+  {
+    QString const g = grid.trimmed().toUpper();
+    if (g.size() != 4 && g.size() != 6) return false;
+    int const lonField = g.at(0).unicode() - QLatin1Char {'A'}.unicode();
+    int const latField = g.at(1).unicode() - QLatin1Char {'A'}.unicode();
+    if (lonField < 0 || lonField > 17 || latField < 0 || latField > 17) return false;
+    int const lonDigit = g.at(2).unicode() - QLatin1Char {'0'}.unicode();
+    int const latDigit = g.at(3).unicode() - QLatin1Char {'0'}.unicode();
+    if (lonDigit < 0 || lonDigit > 9 || latDigit < 0 || latDigit > 9) return false;
+    double outLon = -180.0 + lonField * 20.0 + lonDigit * 2.0 + 1.0;
+    double outLat = -90.0 + latField * 10.0 + latDigit + 0.5;
+    if (g.size() == 6) {
+      int const lonSub = g.at(4).unicode() - QLatin1Char {'A'}.unicode();
+      int const latSub = g.at(5).unicode() - QLatin1Char {'A'}.unicode();
+      if (lonSub < 0 || lonSub > 23 || latSub < 0 || latSub > 23) return false;
+      outLon += (lonSub - 11.5) / 12.0;
+      outLat += (latSub - 11.5) / 24.0;
+    }
+    if (outLat < -90.0 || outLat > 90.0 || outLon < -180.0 || outLon > 180.0) return false;
+    lat = outLat;
+    lon = outLon;
+    return true;
+  }
+}
+
+void MainWindow::initializeJttyBeacon()
+{
+  m_jttyBeaconClickTimer.setSingleShot(true);
+  m_jttyBeaconClickTimer.setInterval(QApplication::doubleClickInterval());
+  connect(&m_jttyBeaconClickTimer, &QTimer::timeout,
+           this, &MainWindow::onJttyBeaconClickTimeout);
+
+  m_jttyBeaconSingleNetTimer.setSingleShot(true);
+  m_jttyBeaconSingleNetTimer.setInterval(1000);
+  connect(&m_jttyBeaconSingleNetTimer, &QTimer::timeout, this, [this] {
+    m_jttyBeaconSingleNet = false;
+    updateJttyBeaconButton();
+  });
+
+  m_jttyBeaconTimer.setSingleShot(true);
+  connect(&m_jttyBeaconTimer, &QTimer::timeout, this, [this] {
+    if (!m_jttyBeaconAuto || m_mode != "JTTY") return;
+    triggerJttyBeaconChannels();
+    m_jttyBeaconTimer.start(qMax(1, m_jttyBeaconSettings.intervalMin) * 60000);
+  });
+
+  m_jttyNetBeacon = new JttyNetBeacon {this};
+  connect(m_jttyNetBeacon, &JttyNetBeacon::beaconReceived, this,
+          [this](QString const& source, QDateTime const& whenUtc, int freqKhz,
+                 bool hasOffset, int offsetHz, int distanceKm) {
+            appendJttyNetworkBeacon(false, source, whenUtc, freqKhz,
+                                   hasOffset, offsetHz, distanceKm);
+          });
+  connect(m_jttyNetBeacon, &JttyNetBeacon::beaconSent, this,
+          [this](QDateTime const& whenUtc, int freqKhz, bool hasOffset,
+                 int offsetHz, QString const& source) {
+            appendJttyNetworkBeacon(true, source, whenUtc, freqKhz,
+                                   hasOffset, offsetHz, 0);
+          });
+
+  if (ui->pbJttyBeacon) {
+    ui->pbJttyBeacon->setContextMenuPolicy(Qt::CustomContextMenu);
+    if (ui->pbSendMessage) {
+      ui->pbJttyBeacon->setFixedHeight(ui->pbSendMessage->sizeHint().height());
+    }
+    connect(ui->pbJttyBeacon, &QPushButton::customContextMenuRequested,
+            this, [this](QPoint const&) { showJttyBeaconDialog(); });
+    ui->pbJttyBeacon->installEventFilter(this);
+  }
+
+  connect(this, &MainWindow::jttyTextAccepted, this, [this](qint64 requestId) {
+    if (!m_jttyBeaconLocalPending) return;
+    m_jttyBeaconLocalPending = false;
+    m_jttyBeaconLocalRequestId = requestId;
+    m_jttyBeaconLocalInFlight = true;
+    if (ui->Tx_Message) ui->Tx_Message->clear();
+    updateJttyBeaconButton();
+  });
+  connect(this, &MainWindow::jttyTextRejected, this,
+          [this](qint64 requestId, JttyTxRejectReason) {
+    if (m_jttyBeaconLocalPending) {
+      m_jttyBeaconLocalPending = false;
+      m_jttyBeaconSingleLocal = false;
+    }
+    if (m_jttyBeaconLocalInFlight && requestId == m_jttyBeaconLocalRequestId) {
+      finishJttyBeaconLocal(requestId);
+    }
+    updateJttyBeaconButton();
+  });
+  connect(this, &MainWindow::jttyTextCompleted, this, [this](qint64 requestId) {
+    if (m_jttyBeaconLocalInFlight && requestId == m_jttyBeaconLocalRequestId) {
+      finishJttyBeaconLocal(requestId);
+    }
+  });
+
+  refreshJttyBeaconSettings();
+  updateJttyBeaconButton();
+}
+
+void MainWindow::refreshJttyBeaconSettings()
+{
+  if (!m_jttyBeaconDefaultsInitialized) {
+    qint64 const hz = m_operatingFrequency.rx();
+    if (hz >= 3000000 && hz <= 30000000) {
+      m_jttyBeaconSettings.freqKhz = qRound(hz / 1000.0);
+    }
+    int const offset = ui->TxFreqSpinBox_2 ? ui->TxFreqSpinBox_2->value() : 0;
+    if (offset >= 300 && offset <= 3000) {
+      m_jttyBeaconSettings.offsetHz = offset;
+      m_jttyBeaconSettings.hasOffset = true;
+    }
+    m_jttyBeaconDefaultsInitialized = true;
+  }
+
+  double lat = 0.0;
+  double lon = 0.0;
+  if (jttyAprsGridCenter(m_config.my_grid(), lat, lon)) {
+    m_jttyBeaconSettings.lat = lat;
+    m_jttyBeaconSettings.lon = lon;
+    m_jttyBeaconSettings.hasPosition = true;
+  }
+}
+
+void MainWindow::showJttyBeaconDialog()
+{
+  refreshJttyBeaconSettings();
+  JttyBeaconSettings s = m_jttyBeaconSettings;
+
+  QDialog dlg {this};
+  dlg.setWindowTitle(tr("Beacon settings"));
+  auto *form = new QFormLayout {&dlg};
+
+  auto *interval = new QSpinBox {&dlg};
+  interval->setRange(4, 1440);
+  interval->setValue(s.intervalMin);
+  interval->setSuffix(tr(" min"));
+  form->addRow(tr("Send interval"), interval);
+
+  auto *sendRadio = new QCheckBox {tr("Send radio beacon"), &dlg};
+  sendRadio->setChecked(s.sendRadio);
+  form->addRow(QString {}, sendRadio);
+
+  auto *sendNetwork = new QCheckBox {tr("Send network beacon"), &dlg};
+  sendNetwork->setChecked(s.sendNetwork);
+  form->addRow(QString {}, sendNetwork);
+
+  auto *freq = new QDoubleSpinBox {&dlg};
+  freq->setRange(3.0, 30.0);
+  freq->setDecimals(3);
+  freq->setSingleStep(0.001);
+  freq->setValue(s.freqKhz / 1000.0);
+  freq->setSuffix(tr(" MHz"));
+  form->addRow(tr("Frequency"), freq);
+
+  auto *offset = new QLineEdit {&dlg};
+  offset->setPlaceholderText(tr("Optional 300–3000 Hz"));
+  offset->setText(s.hasOffset ? QString::number(s.offsetHz) : QString {});
+  form->addRow(tr("Offset"), offset);
+
+  auto *lat = new QLineEdit {&dlg};
+  lat->setPlaceholderText(tr("APRS latitude"));
+  lat->setText(s.hasPosition ? QString::number(s.lat, 'f', 5) : QString {});
+  form->addRow(tr("Position (APRS lat/lon)"), lat);
+
+  auto *lon = new QLineEdit {&dlg};
+  lon->setPlaceholderText(tr("APRS longitude"));
+  lon->setText(s.hasPosition ? QString::number(s.lon, 'f', 5) : QString {});
+  form->addRow(QString {}, lon);
+
+  auto *receiveNetwork = new QCheckBox {tr("Receive network beacon"), &dlg};
+  receiveNetwork->setChecked(s.receiveNetwork);
+  form->addRow(QString {}, receiveNetwork);
+
+  auto *radius = new QSpinBox {&dlg};
+  radius->setRange(1, 20000);
+  radius->setValue(s.radiusKm);
+  radius->setSuffix(tr(" km"));
+  form->addRow(tr("Receive radius"), radius);
+
+  auto *timeFilter = new QSpinBox {&dlg};
+  timeFilter->setRange(16, 1440);
+  timeFilter->setValue(s.timeFilterMin);
+  timeFilter->setSuffix(tr(" min"));
+  form->addRow(tr("Time filter"), timeFilter);
+
+  auto *buttons = new QDialogButtonBox {
+    QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg};
+  form->addRow(buttons);
+  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+  if (dlg.exec() != QDialog::Accepted) return;
+
+  bool offsetOk = true;
+  bool hasOffset = false;
+  int offsetHz = 0;
+  QString const offsetText = offset->text().trimmed();
+  if (!offsetText.isEmpty()) {
+    offsetHz = offsetText.toInt(&offsetOk);
+    if (!offsetOk || offsetHz < 300 || offsetHz > 3000) {
+      QMessageBox::warning(&dlg, tr("Beacon settings"),
+                           tr("Offset must be empty or between 300 and 3000 Hz."));
+      return;
+    }
+    hasOffset = true;
+  }
+
+  bool hasPosition = false;
+  double newLat = 0.0;
+  double newLon = 0.0;
+  QString const latText = lat->text().trimmed();
+  QString const lonText = lon->text().trimmed();
+  if (!latText.isEmpty() || !lonText.isEmpty()) {
+    bool latOk = false;
+    bool lonOk = false;
+    newLat = latText.toDouble(&latOk);
+    newLon = lonText.toDouble(&lonOk);
+    if (!latOk || !lonOk || newLat < -90.0 || newLat > 90.0 ||
+        newLon < -180.0 || newLon > 180.0) {
+      QMessageBox::warning(&dlg, tr("Beacon settings"),
+                           tr("APRS latitude/longitude is invalid."));
+      return;
+    }
+    hasPosition = true;
+  }
+
+  if ((sendNetwork->isChecked() || receiveNetwork->isChecked()) && !hasPosition) {
+    QMessageBox::warning(&dlg, tr("Beacon settings"),
+                         tr("APRS latitude/longitude is required for network beacons."));
+    return;
+  }
+
+  s.intervalMin = interval->value();
+  s.sendRadio = sendRadio->isChecked();
+  s.sendNetwork = sendNetwork->isChecked();
+  s.receiveNetwork = receiveNetwork->isChecked();
+  s.freqKhz = qRound(freq->value() * 1000.0);
+  s.hasOffset = hasOffset;
+  s.offsetHz = offsetHz;
+  s.lat = newLat;
+  s.lon = newLon;
+  s.hasPosition = hasPosition;
+  s.radiusKm = radius->value();
+  s.timeFilterMin = timeFilter->value();
+  m_jttyBeaconSettings = s;
+
+  if (!s.sendRadio && !s.sendNetwork) {
+    if (m_jttyBeaconAuto) stopJttyBeaconAuto(true);
+  } else if (m_jttyBeaconAuto) {
+    m_jttyBeaconTimer.start(qMax(1, s.intervalMin) * 60000);
+  }
+  syncJttyNetBeacon();
+  updateJttyBeaconButton();
+}
+
+void MainWindow::syncJttyNetBeacon()
+{
+  if (!m_jttyNetBeacon) return;
+  JttyNetBeacon::Config cfg;
+  cfg.callsign = m_config.my_callsign().trimmed();
+  cfg.sendEnabled = m_jttyBeaconSettings.sendNetwork;
+  cfg.receiveEnabled = m_jttyBeaconSettings.receiveNetwork;
+  cfg.freqKhz = qBound(3000, m_jttyBeaconSettings.freqKhz, 30000);
+  cfg.hasOffset = m_jttyBeaconSettings.hasOffset;
+  cfg.offsetHz = m_jttyBeaconSettings.offsetHz;
+  cfg.hasPosition = m_jttyBeaconSettings.hasPosition;
+  cfg.lat = m_jttyBeaconSettings.lat;
+  cfg.lon = m_jttyBeaconSettings.lon;
+  cfg.radiusKm = m_jttyBeaconSettings.radiusKm;
+  cfg.timeFilterMin = m_jttyBeaconSettings.timeFilterMin;
+  m_jttyNetBeacon->setConfig(cfg);
+  m_jttyNetBeacon->setPanelActive(
+    m_mode == "JTTY" &&
+    (m_jttyBeaconSettings.sendNetwork || m_jttyBeaconSettings.receiveNetwork));
+}
+
+bool MainWindow::jttyBeaconBusy() const
+{
+  return m_jttyTxActive || m_transmitting || m_tune || m_jttyBeaconLocalPending;
+}
+
+bool MainWindow::prepareJttyBeaconText(QString &text)
+{
+  QString raw = ui->Tx_Message ? ui->Tx_Message->text() : QString {};
+  if (raw.trimmed().isEmpty()) {
+    QString const call = m_config.my_callsign().trimmed();
+    if (call.isEmpty()) {
+      logText(QStringLiteral("JTTY beacon: callsign is not configured"));
+      return false;
+    }
+    raw = call;
+  }
+  text = raw;
+  return true;
+}
+
+bool MainWindow::sendJttyBeaconLocal(bool automatic)
+{
+  if (!m_jttyBeaconSettings.sendRadio || jttyBeaconBusy()) return false;
+  QString text;
+  if (!prepareJttyBeaconText(text)) return false;
+  if (!automatic) {
+    m_jttyBeaconSingleLocal = true;
+    updateJttyBeaconButton();
+  }
+  m_jttyBeaconLocalPending = true;
+  m_jttyBeaconLocalRequestId = 0;
+  m_jttyBeaconLocalInFlight = false;
+  submitJttyText(text);
+  if (m_jttyBeaconLocalPending) {
+    m_jttyBeaconLocalPending = false;
+    m_jttyBeaconSingleLocal = false;
+    updateJttyBeaconButton();
+    return false;
+  }
+  return m_jttyBeaconLocalInFlight;
+}
+
+void MainWindow::sendJttyBeaconNetwork(bool automatic)
+{
+  if (!m_jttyBeaconSettings.sendNetwork) return;
+  syncJttyNetBeacon();
+  if (!automatic) {
+    m_jttyBeaconSingleNet = true;
+    m_jttyBeaconSingleNetTimer.start();
+  }
+  if (m_jttyNetBeacon) m_jttyNetBeacon->sendBeaconNow();
+  updateJttyBeaconButton();
+}
+
+void MainWindow::triggerJttyBeaconChannels()
+{
+  if (m_jttyBeaconSettings.sendNetwork) sendJttyBeaconNetwork(true);
+  if (m_jttyBeaconSettings.sendRadio) sendJttyBeaconLocal(true);
+}
+
+void MainWindow::startJttyBeaconAuto()
+{
+  if (!m_jttyBeaconDefaultsInitialized) refreshJttyBeaconSettings();
+  if (!m_jttyBeaconSettings.sendRadio && !m_jttyBeaconSettings.sendNetwork) return;
+  if (m_jttyBeaconAuto) return;
+  m_jttyBeaconAuto = true;
+  m_jttyBeaconSingleLocal = false;
+  m_jttyBeaconSingleNet = false;
+  m_jttyBeaconSingleNetTimer.stop();
+  m_jttyBeaconTimer.start(qMax(1, m_jttyBeaconSettings.intervalMin) * 60000);
+  if (m_jttyBeaconSettings.sendNetwork) sendJttyBeaconNetwork(true);
+  if (m_jttyBeaconSettings.sendRadio) sendJttyBeaconLocal(true);
+  updateJttyBeaconButton();
+}
+
+void MainWindow::stopJttyBeaconAuto(bool abortLocal)
+{
+  bool const wasActive = m_jttyBeaconAuto;
+  m_jttyBeaconAuto = false;
+  m_jttyBeaconTimer.stop();
+  if (abortLocal && wasActive && m_jttyBeaconLocalInFlight) {
+    abort_jtty_tx();
+    finishJttyBeaconLocal(m_jttyBeaconLocalRequestId);
+  }
+  m_jttyBeaconSingleLocal = false;
+  m_jttyBeaconSingleNet = false;
+  m_jttyBeaconSingleNetTimer.stop();
+  updateJttyBeaconButton();
+}
+
+void MainWindow::onJttyBeaconClickTimeout()
+{
+  if (m_jttyBeaconAuto) return;
+  if (!m_jttyBeaconSettings.sendRadio && !m_jttyBeaconSettings.sendNetwork) return;
+  if (!m_jttyBeaconDefaultsInitialized) refreshJttyBeaconSettings();
+  if (m_jttyBeaconSettings.sendNetwork) sendJttyBeaconNetwork(false);
+  if (m_jttyBeaconSettings.sendRadio) {
+    if (!sendJttyBeaconLocal(false)) {
+      m_jttyBeaconSingleLocal = false;
+      updateJttyBeaconButton();
+    }
+  }
+}
+
+void MainWindow::finishJttyBeaconLocal(qint64 requestId)
+{
+  if (requestId >= 0 && requestId != m_jttyBeaconLocalRequestId) return;
+  m_jttyBeaconLocalInFlight = false;
+  m_jttyBeaconLocalRequestId = 0;
+  m_jttyBeaconSingleLocal = false;
+  updateJttyBeaconButton();
+}
+
+void MainWindow::updateJttyBeaconButton()
+{
+  if (!ui->pbJttyBeacon) return;
+  QString bg;
+  if (!m_jttyBeaconSettings.sendRadio && !m_jttyBeaconSettings.sendNetwork) {
+    bg = QStringLiteral("#bdc3c7");
+  } else if (m_jttyBeaconAuto) {
+    bg = QStringLiteral("#14532d");
+  } else if (m_jttyBeaconSingleLocal || m_jttyBeaconSingleNet) {
+    bg = QStringLiteral("#66bb6a");
+  } else {
+    bg = QStringLiteral("#546e7a");
+  }
+  ui->pbJttyBeacon->setStyleSheet(
+    QStringLiteral("QPushButton{background:%1;color:white;border:1px solid #7f8c8d;border-radius:4px;}")
+      .arg(bg));
+}
+
+void MainWindow::appendJttyNetworkBeacon(bool sent, QString const& source,
+                                         QDateTime const& whenUtc, int freqKhz,
+                                         bool hasOffset, int offsetHz,
+                                         int distanceKm)
+{
+  if (m_mode != "JTTY") return;
+  JttyDecodeLine line;
+  line.messageId = m_jttyNextTxHistoryId--;
+  line.frequency = hasOffset ? float(offsetHz) : -1.0f;
+  line.snr = 0.0f;
+  line.isTx = sent;
+  line.text = sent
+    ? source
+    : source + QStringLiteral(" ") + tr("Distance %1km").arg(distanceKm);
+  line.messageStartUtc = whenUtc.toUTC();
+  line.sequenceStart = line.messageStartUtc.toMSecsSinceEpoch() / 1000.0;
+  line.complete = true;
+  line.written = true;
+  line.band = QString {};
+  line.dialFrequency = qint64(freqKhz) * 1000;
+  line.status = sent ? JttyDecodeStatus::NetBeaconTx
+                     : JttyDecodeStatus::NetBeaconRx;
+  m_jttyAllFreqLines.append(line);
+  renderJttyAllFreqLines();
+}
+
+void MainWindow::shutdownJttyBeacon()
+{
+  m_jttyBeaconAuto = false;
+  m_jttyBeaconTimer.stop();
+  m_jttyBeaconClickTimer.stop();
+  m_jttyBeaconSingleNetTimer.stop();
+  m_jttyBeaconSingleLocal = false;
+  m_jttyBeaconSingleNet = false;
+  m_jttyBeaconLocalPending = false;
+  m_jttyBeaconLocalInFlight = false;
+  m_jttyBeaconLocalRequestId = 0;
+  if (m_jttyNetBeacon) m_jttyNetBeacon->setPanelActive(false);
+  updateJttyBeaconButton();
+}

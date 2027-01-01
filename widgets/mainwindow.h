@@ -158,6 +158,7 @@ namespace DecodedMessageReaction
 class EqualizationToolsDialog;
 class DecodedText;
 class Cloudlog;
+class JttyNetBeacon;
 
 #include "Audio/TxAudioQueue.hpp"
 #include "Modulator/JttyTxStream.hpp"
@@ -173,7 +174,9 @@ enum class JttyDecodeStatus
   TxAborted,
   RxInProgress,
   RxComplete,
-  RxIncomplete
+  RxIncomplete,
+  NetBeaconTx,
+  NetBeaconRx
 };
 
 class MainWindow
@@ -865,6 +868,40 @@ private:
   void jtty_again();
   void flushJttyDecodeLines();
   QString jtty_msg_expand(QString msg);
+  void initializeJttyBeacon();
+  void shutdownJttyBeacon();
+  void showJttyBeaconDialog();
+  void refreshJttyBeaconSettings();
+  void syncJttyNetBeacon();
+  bool prepareJttyBeaconText(QString &text);
+  bool sendJttyBeaconLocal(bool automatic);
+  void sendJttyBeaconNetwork(bool automatic);
+  void triggerJttyBeaconChannels();
+  void startJttyBeaconAuto();
+  void stopJttyBeaconAuto(bool abortLocal);
+  void onJttyBeaconClickTimeout();
+  void finishJttyBeaconLocal(qint64 requestId = -1);
+  void updateJttyBeaconButton();
+  void appendJttyNetworkBeacon(bool sent, QString const& source,
+                               QDateTime const& whenUtc,
+                               int freqKhz, bool hasOffset, int offsetHz,
+                               int distanceKm);
+  bool jttyBeaconBusy() const;
+  struct JttyBeaconSettings
+  {
+    bool sendRadio {true};
+    int intervalMin {4};
+    bool sendNetwork {false};
+    bool receiveNetwork {true};
+    int freqKhz {14090};
+    bool hasOffset {true};
+    int offsetHz {1500};
+    double lat {0.0};
+    double lon {0.0};
+    bool hasPosition {false};
+    int radiusKm {20000};
+    int timeFilterMin {16};
+  };
   QString specOpLabel() const;
   void initializeFFT(int nsps);
   void initializeFFT(int nsps, int fftSize);
@@ -1265,6 +1302,9 @@ private:
   QTimer splashTimer;
   QTimer p1Timer;
   QTimer m_jttyTxWatchdog;
+  QTimer m_jttyBeaconClickTimer;
+  QTimer m_jttyBeaconSingleNetTimer;
+  QTimer m_jttyBeaconTimer;
   QTimer m_refSpecTimer;
   AutoRespondSelectionLatch m_autoRespondSelectionLatch;
   AutoRespondScores m_autoRespondScores;
@@ -1478,6 +1518,15 @@ private:
   qint64 m_jttyNextTxHistoryId {-1000000};
   int m_jttyLastAllFreqsK = -1;          // detects a restarted decode (new WAV, or "decode again")
   qint32 m_jttyLastSavedWavK0 = -1;      // m_k0 at last JTTY WAV save; skips saving unchanged audio again
+  JttyNetBeacon *m_jttyNetBeacon {nullptr};
+  JttyBeaconSettings m_jttyBeaconSettings;
+  bool m_jttyBeaconDefaultsInitialized {false};
+  bool m_jttyBeaconAuto {false};
+  bool m_jttyBeaconSingleLocal {false};
+  bool m_jttyBeaconSingleNet {false};
+  bool m_jttyBeaconLocalPending {false};
+  bool m_jttyBeaconLocalInFlight {false};
+  qint64 m_jttyBeaconLocalRequestId {0};
   QTextBlock m_jttyAllFreqsGroupStart;   // start of decodedTextBrowser's currently-growing group
 #ifdef WIN32
   Jtty::N1mmOutput m_mmttyJttyOutput;
